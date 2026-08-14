@@ -161,12 +161,17 @@ final class Devkit
         }
 
         if (!$args->isServeMode()) {
+            // php://output rather than the STDOUT constant: same destination for a
+            // CLI process, but it passes through PHP's output layer, so callers
+            // (tests included) can capture it.
             return (new CliRunner(
                 $this->registry,
                 $this->referenceHandler,
                 $this->sessionManager,
                 new UsageFormatter(basename($argv[0] ?? 'server.php')),
                 hiddenTools: [self::RELOAD_TOOL],
+                stdout: fopen('php://output', 'w'),
+                stderr: fopen('php://stderr', 'w'),
             ))->run($args);
         }
 

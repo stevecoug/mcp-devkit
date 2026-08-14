@@ -1,0 +1,41 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        # The full range composer.json claims to support, so the constraint is
+        # enforced rather than assumed.
+        php: ['8.2', '8.3', '8.4']
+
+    name: PHP ${{ matrix.php }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          # pcntl is what the reload tool re-execs with; without it those tests
+          # would exercise only the "unavailable" branch and still pass.
+          extensions: pcntl
+          coverage: none
+
+      # composer.lock isn't committed, as is conventional for a library, so there
+      # is no lock to check against.
+      - run: composer validate --strict --no-check-lock
+
+      - uses: ramsey/composer-install@v3
+
+      - run: composer test

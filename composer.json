@@ -20,7 +20,7 @@
         "symfony/finder": "^7.0"
     },
     "require-dev": {
-        "phpunit/phpunit": "^13.0"
+        "phpunit/phpunit": "^11.5 || ^12.0 || ^13.0"
     },
     "suggest": {
         "ext-pcntl": "Required by the reload tool, which re-execs the server in place. Serving and the CLI work without it."
