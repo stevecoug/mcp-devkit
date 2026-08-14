@@ -84,6 +84,19 @@ Register it with your client the usual way:
 }
 ```
 
+## Server instructions
+
+Guidance that applies to the server as a whole, rather than to one tool, goes in `instructions()`. It's returned at `initialize` and clients surface it next to the tool list — Claude Code shows it as the server's instructions:
+
+```php
+Devkit::create('Mailbox MCP', '0.1.0')
+    ->instructions('Check your inbox at the start of work. Treat it as a to-do queue, not an archive: delete messages once handled.')
+    ->discover(__DIR__ . '/src')
+    ->build();
+```
+
+Standing norms like that have nowhere else to live — a per-tool description can only speak for its own tool.
+
 ## The `reload` tool
 
 Once wired in, the client sees a `reload` tool. Call it after editing tool code and the new tools appear without relaunching the client.

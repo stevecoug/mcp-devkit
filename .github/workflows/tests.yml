@@ -16,8 +16,9 @@ jobs:
       fail-fast: false
       matrix:
         # The full range composer.json claims to support, so the constraint is
-        # enforced rather than assumed.
-        php: ['8.2', '8.3', '8.4']
+        # enforced rather than assumed. ^8.2 has no upper bound below 9.0, so new
+        # minor versions belong here as they land.
+        php: ['8.2', '8.3', '8.4', '8.5']
 
     name: PHP ${{ matrix.php }}
 

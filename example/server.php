@@ -18,6 +18,7 @@ $logger = new class extends AbstractLogger {
 
 $devkit = Devkit::create('Example MCP', '0.1.0')
     ->setLogger($logger)
+    ->instructions('An example server. Tools here are illustrative — always_fails throws on purpose.')
     ->discover(__DIR__.'/src')
     ->build();
 

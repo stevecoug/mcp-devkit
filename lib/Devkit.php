@@ -46,6 +46,8 @@ final class Devkit
 
     private LoggerInterface $logger;
 
+    private ?string $instructions = null;
+
     private ?RegistryInterface $registry = null;
 
     private ?SessionManagerInterface $sessionManager = null;
@@ -81,6 +83,20 @@ final class Devkit
     }
 
     /**
+     * Guidance for how to use this server, returned at initialize.
+     *
+     * Clients surface it alongside the tool list — Claude Code shows it as the
+     * server's instructions — so it's the place for standing norms that apply to
+     * every tool rather than to one, which a per-tool description can't express.
+     */
+    public function instructions(?string $instructions): self
+    {
+        $this->instructions = $instructions;
+
+        return $this;
+    }
+
+    /**
      * PSR-3 logger for the server. Note that on a stdio server this must not write
      * to STDOUT, which carries the protocol — log to STDERR or a file.
      */
@@ -105,6 +121,7 @@ final class Devkit
         $builder = Server::builder()
             ->setServerInfo($this->name, $this->version)
             ->setLogger($this->logger)
+            ->setInstructions($this->instructions)
             // toolsListChanged must be advertised at the ORIGINAL initialize: a
             // client only honors a later list_changed if it was promised here, and
             // that notification is the whole point of reload.
