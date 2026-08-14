@@ -1,0 +1,45 @@
+{
+    "name": "stevecoug/mcp-devkit",
+    "description": "Developer tooling for PHP MCP servers built on mcp/sdk — hot-reload tools without restarting the client, and call or inspect them straight from the shell.",
+    "type": "library",
+    "keywords": ["mcp", "model-context-protocol", "developer-tools", "hot-reload", "cli"],
+    "license": "MIT",
+    "homepage": "https://github.com/stevecoug/mcp-devkit",
+    "authors": [
+        {
+            "name": "Steve Meyers"
+        }
+    ],
+    "support": {
+        "issues": "https://github.com/stevecoug/mcp-devkit/issues",
+        "source": "https://github.com/stevecoug/mcp-devkit"
+    },
+    "require": {
+        "php": "^8.2",
+        "mcp/sdk": "^0.7",
+        "symfony/finder": "^7.0"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^13.0"
+    },
+    "suggest": {
+        "ext-pcntl": "Required by the reload tool, which re-execs the server in place. Serving and the CLI work without it."
+    },
+    "autoload": {
+        "psr-4": {
+            "McpDevkit\\": "lib/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "McpDevkit\\Example\\": "example/src/",
+            "McpDevkit\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": "phpunit --cache-directory .phpunit.cache"
+    },
+    "config": {
+        "sort-packages": true
+    }
+}
