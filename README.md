@@ -33,6 +33,12 @@ Writing an MCP server in PHP with `mcp/sdk` is pleasant — attribute-discovered
 composer require stevecoug/mcp-devkit
 ```
 
+If your project pins `mcp/sdk` to `dev-main`, that will fail to resolve — this package requires a tagged `^0.7`. Move the SDK off `dev-main` in the same command:
+
+```bash
+composer require stevecoug/mcp-devkit mcp/sdk:^0.7 -W
+```
+
 ## Quick start
 
 Wire the devkit into your server's entry script. It owns the registry and session, auto-registers the `reload` tool, advertises the `toolsListChanged` capability, and dispatches CLI flags — so your `server.php` stays this short:
