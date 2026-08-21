@@ -24,7 +24,8 @@ Writing an MCP server in PHP with `mcp/sdk` is pleasant — attribute-discovered
 ## Requirements
 
 - PHP **8.2+**
-- `mcp/sdk` **^0.7**
+- `mcp/sdk` **^0.7.1** (0.7.0 is excluded — [GHSA-7m52-jw36-44r3](https://github.com/modelcontextprotocol/php-sdk/security/advisories/GHSA-7m52-jw36-44r3))
+- `symfony/finder` **^5.4 || ^6.4 || ^7.3 || ^8.0** — the SDK's attribute discovery needs it. The range matches the SDK's own, so the devkit never constrains which Symfony major your app is on; every major in it is covered by CI.
 - `ext-pcntl` — required for the `reload` tool only. Serving and the CLI mode work without it.
 
 ## Install
@@ -33,11 +34,13 @@ Writing an MCP server in PHP with `mcp/sdk` is pleasant — attribute-discovered
 composer require stevecoug/mcp-devkit
 ```
 
-If your project pins `mcp/sdk` to `dev-main`, that will fail to resolve — this package requires a tagged `^0.7`. Move the SDK off `dev-main` in the same command:
+If your project pins `mcp/sdk` to `dev-main`, that will fail to resolve — this package requires a tagged `^0.7.1`. Move the SDK off `dev-main` in the same command:
 
 ```bash
-composer require stevecoug/mcp-devkit mcp/sdk:^0.7 -W
+composer require stevecoug/mcp-devkit mcp/sdk:^0.7.1 -W
 ```
+
+This package also requires `psr/container: ^1.1 || ^2.0` even though it never touches the interface itself. `mcp/sdk` allows `^1.0`, but its `Registry\Container::get(string $id)` is signature-incompatible with psr/container 1.0.0 and fatals on load — so a consumer resolving lowest dependency versions would get an uninstallable tree. The tighter constraint here keeps that from happening.
 
 ## Quick start
 

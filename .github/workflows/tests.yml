@@ -19,8 +19,23 @@ jobs:
         # enforced rather than assumed. ^8.2 has no upper bound below 9.0, so new
         # minor versions belong here as they land.
         php: ['8.2', '8.3', '8.4', '8.5']
+        # "highest" lets composer pick the newest Finder the PHP version allows.
+        finder: ['highest']
+        include:
+          # One job per major in the symfony/finder constraint, pinned to that
+          # major's lowest supported minor — the highest jobs above only ever
+          # exercise the newest. Each is paired with a PHP version the Finder
+          # major actually installs on (Finder 8 needs PHP >= 8.4.1).
+          - php: '8.2'
+            finder: '5.4.*'
+          - php: '8.2'
+            finder: '6.4.*'
+          - php: '8.2'
+            finder: '7.3.*'
+          - php: '8.4'
+            finder: '8.0.*'
 
-    name: PHP ${{ matrix.php }}
+    name: PHP ${{ matrix.php }} · Finder ${{ matrix.finder }}
 
     steps:
       - uses: actions/checkout@v4
@@ -36,6 +51,11 @@ jobs:
       # composer.lock isn't committed, as is conventional for a library, so there
       # is no lock to check against.
       - run: composer validate --strict --no-check-lock
+
+      # Narrows the constraint for this job only; composer still resolves the
+      # rest of the tree normally.
+      - if: matrix.finder != 'highest'
+        run: composer require "symfony/finder:${{ matrix.finder }}" --no-update --no-interaction
 
       - uses: ramsey/composer-install@v3
 
