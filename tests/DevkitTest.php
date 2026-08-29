@@ -88,6 +88,77 @@ final class DevkitTest extends TestCase
         $this->assertSame("HI!\n", $output);
     }
 
+    public function testFilteredToolIsAbsentFromTheToolList(): void
+    {
+        [$status, $output] = $this->cli(
+            ['server.php', '--help'],
+            [self::EXAMPLES],
+            static fn (string $name): bool => 'add' !== $name,
+        );
+
+        $this->assertSame(0, $status);
+        $this->assertStringNotContainsString('add <a> <b>', $output);
+        // Only the rejected tool goes; the rest of the list is untouched.
+        $this->assertStringContainsString('echo_message', $output);
+    }
+
+    /**
+     * Absent from the list is only half the job — a filtered tool must also be
+     * unreachable, or hiding it would be cosmetic.
+     *
+     * Prints its stderr line during the run, for the reason above.
+     */
+    public function testFilteredToolCannotBeCalled(): void
+    {
+        [$status] = $this->cli(
+            ['server.php', 'add', '2', '3'],
+            [self::EXAMPLES],
+            static fn (string $name): bool => 'add' !== $name,
+        );
+
+        $this->assertSame(2, $status);
+    }
+
+    public function testToolsThePredicateKeepsStillRun(): void
+    {
+        [$status, $output] = $this->cli(
+            ['server.php', 'add', '2', '3'],
+            [self::EXAMPLES],
+            static fn (string $name): bool => 'add' === $name,
+        );
+
+        $this->assertSame(0, $status);
+        $this->assertSame("5\n", $output);
+    }
+
+    /**
+     * Filtering reload away would strand the server: reload is what re-evaluates
+     * the predicate, so it is the only route back for the tools just hidden.
+     */
+    public function testReloadSurvivesAPredicateThatRejectsEverything(): void
+    {
+        [$status, $output] = $this->cli(
+            ['server.php', '--help'],
+            [self::EXAMPLES],
+            static fn (string $name): bool => false,
+        );
+
+        $this->assertSame(0, $status);
+        $this->assertStringContainsString('reload', $output);
+        $this->assertStringNotContainsString('add <a> <b>', $output);
+        $this->assertStringNotContainsString('echo_message', $output);
+    }
+
+    public function testNothingIsPrunedWithoutAPredicate(): void
+    {
+        [, $output] = $this->cli(['server.php', '--help']);
+
+        $this->assertStringContainsString('add <a> <b>', $output);
+        $this->assertStringContainsString('echo_message', $output);
+        $this->assertStringContainsString('summarize_tags', $output);
+        $this->assertStringContainsString('always_fails', $output);
+    }
+
     /**
      * Also prints its stderr line during the run, for the reason above.
      */
@@ -99,14 +170,21 @@ final class DevkitTest extends TestCase
     }
 
     /**
-     * @param list<string> $argv
-     * @param list<string> $dirs
+     * @param list<string>                $argv
+     * @param list<string>                $dirs
+     * @param (callable(string): bool)|null $filter
      *
      * @return array{0: int, 1: string}
      */
-    private function cli(array $argv, array $dirs = [self::EXAMPLES]): array
+    private function cli(array $argv, array $dirs = [self::EXAMPLES], ?callable $filter = null): array
     {
-        $devkit = Devkit::create('Test MCP', '0.0.1')->discover(...$dirs)->build();
+        $devkit = Devkit::create('Test MCP', '0.0.1')->discover(...$dirs);
+
+        if (null !== $filter) {
+            $devkit->filterTools($filter);
+        }
+
+        $devkit->build();
 
         ob_start();
 

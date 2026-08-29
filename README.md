@@ -20,11 +20,12 @@ Writing an MCP server in PHP with `mcp/sdk` is pleasant — attribute-discovered
 
 - **`reload` tool** — re-execs the running server *in place* (same process, same stdio pipe). Edited tool code is re-discovered and the client is told to refresh its tool list. No client restart.
 - **CLI test mode** — call your tools like ordinary subcommands: `php server.php add 2 3`. Arguments, types, defaults and help text are inferred from your tool classes, so every tool gets a usage line for free.
+- **Conditional tools** — hide a discovered tool whose preconditions aren't met, so it's absent from the tool list instead of erroring when called.
 
 ## Requirements
 
 - PHP **8.2+**
-- `mcp/sdk` **^0.7.1** (0.7.0 is excluded — [GHSA-7m52-jw36-44r3](https://github.com/modelcontextprotocol/php-sdk/security/advisories/GHSA-7m52-jw36-44r3))
+- `mcp/sdk` **^0.7.1 || ^0.8** — both minors are supported and both are covered by CI, so adopting the devkit never forces an SDK bump. 0.7.0 is excluded deliberately: [GHSA-7m52-jw36-44r3](https://github.com/modelcontextprotocol/php-sdk/security/advisories/GHSA-7m52-jw36-44r3).
 - `symfony/finder` **^5.4 || ^6.4 || ^7.3 || ^8.0** — the SDK's attribute discovery needs it. The range matches the SDK's own, so the devkit never constrains which Symfony major your app is on; every major in it is covered by CI.
 - `ext-pcntl` — required for the `reload` tool only. Serving and the CLI mode work without it.
 
@@ -34,10 +35,10 @@ Writing an MCP server in PHP with `mcp/sdk` is pleasant — attribute-discovered
 composer require stevecoug/mcp-devkit
 ```
 
-If your project pins `mcp/sdk` to `dev-main`, that will fail to resolve — this package requires a tagged `^0.7.1`. Move the SDK off `dev-main` in the same command:
+If your project pins `mcp/sdk` to `dev-main`, that will fail to resolve — this package requires a tagged release. Move the SDK off `dev-main` in the same command:
 
 ```bash
-composer require stevecoug/mcp-devkit mcp/sdk:^0.7.1 -W
+composer require stevecoug/mcp-devkit mcp/sdk:^0.8 -W
 ```
 
 This package also requires `psr/container: ^1.1 || ^2.0` even though it never touches the interface itself. `mcp/sdk` allows `^1.0`, but its `Registry\Container::get(string $id)` is signature-incompatible with psr/container 1.0.0 and fatals on load — so a consumer resolving lowest dependency versions would get an uninstallable tree. The tighter constraint here keeps that from happening.
@@ -105,6 +106,26 @@ Devkit::create('Mailbox MCP', '0.1.0')
 ```
 
 Standing norms like that have nowhere else to live — a per-tool description can only speak for its own tool.
+
+## Conditional tools
+
+Some tools only make sense under a condition the server can check at startup — credentials that may or may not be configured, a service that may or may not be reachable. `filterTools()` drops the ones whose condition doesn't hold, so they're **absent from the tool list** rather than present and failing when called:
+
+```php
+Devkit::create('Stack MCP', '0.1.0')
+    ->discover(__DIR__ . '/src')
+    ->filterTools(fn (string $name): bool => $has_prod_creds || !str_contains($name, '_prod_'))
+    ->build();
+```
+
+The predicate receives every discovered tool name and returns `true` to keep it. A dropped tool is gone for real — missing from `tools/list`, and a `tools/call` for it comes back `Tool not found`.
+
+Two things worth knowing:
+
+- **`reload` is never offered to the predicate.** Filtering it away would remove the one route back for the tools you just hid.
+- **The predicate re-runs on every reload**, because reload re-runs `build()` in the new process image. A condition that becomes true mid-session — credentials added to the environment, a service coming up — surfaces its tools on the next `reload`, with no client restart.
+
+If your conditional tools happen to live in their own directory, you don't need this at all — `discover()` takes any number of roots and nothing resolves until `build()`, so a plain `if` around a second `discover()` call keeps them out from the start.
 
 ## The `reload` tool
 
@@ -194,6 +215,7 @@ Invocation runs the exact same discovery and handler path the stdio transport wo
 
 - **CLI mode** owns the `Registry` (via `Builder::setRegistry()`), enumerates tools with `RegistryInterface::getTools()`, and reads each tool's `inputSchema` to build its usage line and coerce your arguments. To invoke, it resolves the tool with `getTool()` and runs it through the SDK's `ReferenceHandler`, wrapping the return in a `CallToolResult` — the same few steps the SDK's own `CallToolHandler` performs.
 - **Reload** owns the `SessionManager` (via `Builder::setSession()`) so the re-exec'd process can seed a valid session, and requires `toolsListChanged: true` to be advertised at the *original* `initialize` (the client only honors a later `list_changed` if it was promised up front). The devkit sets that for you.
+- **`filterTools()`** prunes after `build()` with `RegistryInterface::unregisterTool()`, rather than skipping registration — attribute-discovered tools are registered by the SDK, not by the devkit, so there is no earlier hook to skip. Supplying the registry is also what makes the timing work: the SDK loads a caller-supplied registry eagerly at build (it can't inject a loader into an instance it didn't construct), and that registry has no loader of its own, so nothing runs later that could put a pruned tool back.
 
 Because none of this needs SDK internals, `mcp-devkit` is a drop-in dependency, not a fork.
 

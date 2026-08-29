@@ -58,6 +58,9 @@ final class Devkit
 
     private ?ReloadTool $reloadTool = null;
 
+    /** @var (callable(string): bool)|null */
+    private $toolFilter = null;
+
     private function __construct(
         private readonly string $name,
         private readonly string $version,
@@ -92,6 +95,28 @@ final class Devkit
     public function instructions(?string $instructions): self
     {
         $this->instructions = $instructions;
+
+        return $this;
+    }
+
+    /**
+     * Drops any discovered tool the predicate rejects, so it is absent from the
+     * tool list rather than present and failing when called.
+     *
+     *     ->filterTools(fn (string $name): bool => $has_prod_creds || !str_contains($name, '_prod_'))
+     *
+     * The predicate runs at build() time against every tool name, and build() runs
+     * again in the new process image after a reload — so a tool whose condition
+     * became true mid-session appears on the next reload, without a client restart.
+     *
+     * The reload tool itself is never offered to the predicate: filtering it away
+     * would disable the reload that is meant to bring the filtered tools back.
+     *
+     * @param callable(string): bool $predicate returns true to keep the tool
+     */
+    public function filterTools(callable $predicate): self
+    {
+        $this->toolFilter = $predicate;
 
         return $this;
     }
@@ -150,7 +175,38 @@ final class Devkit
 
         $this->server = $builder->build();
 
+        $this->pruneFilteredTools();
+
         return $this;
+    }
+
+    /**
+     * Applies the filterTools() predicate, after build() so that discovery has run
+     * and every tool the client would see is known.
+     *
+     * Pruning the registry rather than skipping registration is what makes this
+     * work for attribute-discovered tools, which the devkit never registers itself.
+     * The registry the devkit owns has no loader of its own — the SDK loads it
+     * eagerly at build precisely because it cannot inject one — so nothing runs
+     * later that could put a pruned tool back.
+     */
+    private function pruneFilteredTools(): void
+    {
+        if (null === $this->toolFilter) {
+            return;
+        }
+
+        \assert(null !== $this->registry);
+
+        foreach ($this->registry->getTools()->references as $tool) {
+            if (self::RELOAD_TOOL === $tool->name) {
+                continue;
+            }
+
+            if (!($this->toolFilter)($tool->name)) {
+                $this->registry->unregisterTool($tool->name);
+            }
+        }
     }
 
     /**
