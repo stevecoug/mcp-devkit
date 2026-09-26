@@ -20,6 +20,7 @@ Writing an MCP server in PHP with `mcp/sdk` is pleasant — attribute-discovered
 
 - **`reload` tool** — re-execs the running server *in place* (same process, same stdio pipe). Edited tool code is re-discovered and the client is told to refresh its tool list. No client restart.
 - **CLI test mode** — call your tools like ordinary subcommands: `php server.php add 2 3`. Arguments, types, defaults and help text are inferred from your tool classes, so every tool gets a usage line for free.
+- **Tools with dependencies** — hand in pre-built tool instances through a PSR-11 container.
 - **Conditional tools** — hide a discovered tool whose preconditions aren't met, so it's absent from the tool list instead of erroring when called.
 
 ## Requirements
@@ -41,7 +42,7 @@ If your project pins `mcp/sdk` to `dev-main`, that will fail to resolve — this
 composer require stevecoug/mcp-devkit mcp/sdk:^0.8 -W
 ```
 
-This package also requires `psr/container: ^1.1 || ^2.0` even though it never touches the interface itself. `mcp/sdk` allows `^1.0`, but its `Registry\Container::get(string $id)` is signature-incompatible with psr/container 1.0.0 and fatals on load — so a consumer resolving lowest dependency versions would get an uninstallable tree. The tighter constraint here keeps that from happening.
+The `psr/container` requirement is `^1.1 || ^2.0`, tighter than the SDK's own. `mcp/sdk` allows `^1.0`, but its `Registry\Container::get(string $id)` is signature-incompatible with psr/container 1.0.0 and fatals on load — so a consumer resolving lowest dependency versions would get an uninstallable tree. The tighter constraint here keeps that from happening.
 
 ## Quick start
 
@@ -126,6 +127,26 @@ Two things worth knowing:
 - **The predicate re-runs on every reload**, because reload re-runs `build()` in the new process image. A condition that becomes true mid-session — credentials added to the environment, a service coming up — surfaces its tools on the next `reload`, with no client restart.
 
 If your conditional tools happen to live in their own directory, you don't need this at all — `discover()` takes any number of roots and nothing resolves until `build()`, so a plain `if` around a second `discover()` call keeps them out from the start.
+
+## Tools with dependencies
+
+The SDK builds each tool class itself, which only works when the class's constructor takes no arguments. If a tool needs something only your server script can build, such as an IMAP client or a config loaded from disk, build it yourself and register the instance on a container:
+
+```php
+use Mcp\Capability\Registry\Container;
+
+$container = new Container();
+$container->set(GmailTools::class, new GmailTools($imap, $config));
+
+Devkit::create('Gmail MCP', '0.1.0')
+    ->container($container)
+    ->discover(__DIR__ . '/src')
+    ->build();
+```
+
+Classes you don't register are still built automatically, so only the ones with dependencies need a line. Any PSR-11 container works (PHP-DI, Symfony's), as long as it can produce every discovered tool class. Completion providers resolve through the same container, so a provider with constructor arguments is registered the same way.
+
+Reload re-runs your whole entry script, so the instances are rebuilt, and config re-read, on every `reload`.
 
 ## The `reload` tool
 
