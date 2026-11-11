@@ -26,7 +26,7 @@ Writing an MCP server in PHP with `mcp/sdk` is pleasant — attribute-discovered
 ## Requirements
 
 - PHP **8.2+**
-- `mcp/sdk` **^0.7.1 || ^0.8** — both minors are supported and both are covered by CI, so adopting the devkit never forces an SDK bump. 0.7.0 is excluded deliberately: [GHSA-7m52-jw36-44r3](https://github.com/modelcontextprotocol/php-sdk/security/advisories/GHSA-7m52-jw36-44r3).
+- `mcp/sdk` **^0.7.1 || ^0.9** — both are supported and covered by CI, so adopting the devkit never forces an SDK bump. Two releases are excluded deliberately, each for a security advisory: 0.7.0 ([GHSA-7m52-jw36-44r3](https://github.com/modelcontextprotocol/php-sdk/security/advisories/GHSA-7m52-jw36-44r3)) and all of 0.8 ([GHSA-f4rf-6ghj-mhr6](https://github.com/modelcontextprotocol/php-sdk/security/advisories/GHSA-f4rf-6ghj-mhr6)).
 - `symfony/finder` **^5.4 || ^6.4 || ^7.3 || ^8.0** — the SDK's attribute discovery needs it. The range matches the SDK's own, so the devkit never constrains which Symfony major your app is on; every major in it is covered by CI.
 - `ext-pcntl` — required for the `reload` tool only. Serving and the CLI mode work without it.
 
@@ -39,7 +39,7 @@ composer require stevecoug/mcp-devkit
 If your project pins `mcp/sdk` to `dev-main`, that will fail to resolve — this package requires a tagged release. Move the SDK off `dev-main` in the same command:
 
 ```bash
-composer require stevecoug/mcp-devkit mcp/sdk:^0.8 -W
+composer require stevecoug/mcp-devkit mcp/sdk:^0.9 -W
 ```
 
 The `psr/container` requirement is `^1.1 || ^2.0`, tighter than the SDK's own. `mcp/sdk` allows `^1.0`, but its `Registry\Container::get(string $id)` is signature-incompatible with psr/container 1.0.0 and fatals on load — so a consumer resolving lowest dependency versions would get an uninstallable tree. The tighter constraint here keeps that from happening.
@@ -235,7 +235,7 @@ Invocation runs the exact same discovery and handler path the stdio transport wo
 `mcp-devkit` leans entirely on `mcp/sdk`'s public surface:
 
 - **CLI mode** owns the `Registry` (via `Builder::setRegistry()`), enumerates tools with `RegistryInterface::getTools()`, and reads each tool's `inputSchema` to build its usage line and coerce your arguments. To invoke, it resolves the tool with `getTool()` and runs it through the SDK's `ReferenceHandler`, wrapping the return in a `CallToolResult` — the same few steps the SDK's own `CallToolHandler` performs.
-- **Reload** owns the `SessionManager` (via `Builder::setSession()`) so the re-exec'd process can seed a valid session, and requires `toolsListChanged: true` to be advertised at the *original* `initialize` (the client only honors a later `list_changed` if it was promised up front). The devkit sets that for you.
+- **Reload** owns the `SessionManager` (via `Builder::setSession()`) so the re-exec'd process can seed a valid session, and requires `toolsListChanged: true` to be advertised at the *original* `initialize` (the client only honors a later `list_changed` if it was promised up front). The devkit sets that for you. From SDK 0.9 that takes one extra step: the SDK strips `listChanged` from every `initialize` result, reasoning that handshake-era clients can only receive list changes over `subscriptions/listen`. That's true over HTTP but not over stdio, so the devkit registers its own `initialize` handler (`ListChangedInitializeHandler`) ahead of the SDK's, which delegates to it and puts the capability back.
 - **`filterTools()`** prunes after `build()` with `RegistryInterface::unregisterTool()`, rather than skipping registration — attribute-discovered tools are registered by the SDK, not by the devkit, so there is no earlier hook to skip. Supplying the registry is also what makes the timing work: the SDK loads a caller-supplied registry eagerly at build (it can't inject a loader into an instance it didn't construct), and that registry has no loader of its own, so nothing runs later that could put a pruned tool back.
 
 Because none of this needs SDK internals, `mcp-devkit` is a drop-in dependency, not a fork.

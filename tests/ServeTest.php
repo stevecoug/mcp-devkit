@@ -6,6 +6,7 @@ namespace McpDevkit\Tests;
 
 use McpDevkit\Devkit;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\RequiresFunction;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -88,6 +89,98 @@ final class ServeTest extends TestCase {
 
 		$this->assertArrayHasKey('result', $frames[1], 'completion failed: '.json_encode($frames[1]));
 		$this->assertSame(['Jefe', 'Jane'], $frames[1]['result']['completion']['values']);
+	}
+
+	/**
+	 * The whole reload round trip, through a real pcntl_exec: the process image is
+	 * replaced mid-session, and the client — which never re-initializes — must
+	 * still get its reload answer, the list_changed announcement, and answers to
+	 * whatever it asks next.
+	 *
+	 * The next request is only sent once reload has answered, because the exec
+	 * discards anything still unread in the pipe — the same "call it while the
+	 * pipe is idle" rule a real client follows.
+	 */
+	#[RequiresFunction('pcntl_exec')]
+	public function testReloadAnswersAnnouncesAndKeepsServingTheSameSession(): void {
+		$process = proc_open(
+			[\PHP_BINARY, self::SERVER],
+			[['pipe', 'r'], ['pipe', 'w'], ['file', '/dev/null', 'w']],
+			$pipes,
+		);
+		$this->assertIsResource($process, 'could not start the example server');
+
+		$send = static function (array $frame) use ($pipes): void {
+			fwrite($pipes[0], json_encode($frame, \JSON_THROW_ON_ERROR)."\n");
+		};
+
+		$send(self::initializeFrame());
+		$send(['jsonrpc' => '2.0', 'method' => 'notifications/initialized']);
+		$send(['jsonrpc' => '2.0', 'id' => 2, 'method' => 'tools/call', 'params' => ['name' => 'reload', 'arguments' => new \stdClass()]]);
+
+		$frames = self::readUntil($pipes[1], static fn (array $frame): bool => 2 === ($frame['id'] ?? null));
+
+		$send(['jsonrpc' => '2.0', 'id' => 3, 'method' => 'tools/call', 'params' => [
+			'name' => 'add',
+			'arguments' => ['a' => 40, 'b' => 2],
+		]]);
+		fclose($pipes[0]);
+
+		$frames = [...$frames, ...self::readUntil($pipes[1], static fn (array $frame): bool => false)];
+		fclose($pipes[1]);
+		proc_close($process);
+
+		$by_id = array_column(array_filter($frames, static fn (array $f): bool => isset($f['id'])), null, 'id');
+		$methods = array_column($frames, 'method');
+
+		$this->assertArrayHasKey(2, $by_id, 'reload was never answered');
+		$this->assertArrayNotHasKey('error', $by_id[2]);
+		$this->assertContains('notifications/tools/list_changed', $methods);
+		$this->assertArrayHasKey(3, $by_id, 'the reloaded process did not answer the next request');
+		$this->assertSame('42', $by_id[3]['result']['content'][0]['text'] ?? null, 'unexpected answer: '.json_encode($by_id[3]));
+	}
+
+	/**
+	 * Decoded frames from the server until one matches, or the stream ends. Gives
+	 * up after ten seconds so a server that never answers fails the test rather
+	 * than hanging the suite.
+	 *
+	 * @param resource                     $pipe
+	 * @param callable(array<string, mixed>): bool $stop
+	 *
+	 * @return list<array<string, mixed>>
+	 */
+	private static function readUntil($pipe, callable $stop): array {
+		$frames = [];
+		$deadline = microtime(true) + 10;
+
+		while (microtime(true) < $deadline) {
+			$read = [$pipe];
+			$write = $except = null;
+
+			if (0 === stream_select($read, $write, $except, 0, 200_000)) {
+				continue;
+			}
+
+			$line = fgets($pipe);
+
+			if (false === $line) {
+				return $frames;
+			}
+
+			if ('' === trim($line)) {
+				continue;
+			}
+
+			$frame = json_decode($line, true, 512, \JSON_THROW_ON_ERROR);
+			$frames[] = $frame;
+
+			if ($stop($frame)) {
+				return $frames;
+			}
+		}
+
+		self::fail('timed out waiting for the server; got: '.json_encode($frames));
 	}
 
 	/**

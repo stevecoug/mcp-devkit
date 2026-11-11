@@ -9,8 +9,11 @@ use Mcp\Capability\Registry\Container;
 use Mcp\Capability\Registry\ReferenceHandler;
 use Mcp\Capability\Registry\ReferenceHandlerInterface;
 use Mcp\Capability\RegistryInterface;
+use Mcp\Schema\Implementation;
 use Mcp\Schema\ServerCapabilities;
 use Mcp\Server;
+use Mcp\Server\Configuration;
+use Mcp\Server\Handler\Request\InitializeHandler;
 use Mcp\Server\Session\InMemorySessionStore;
 use Mcp\Server\Session\SessionManager;
 use Mcp\Server\Session\SessionManagerInterface;
@@ -19,6 +22,7 @@ use McpDevkit\Cli\ArgvParser;
 use McpDevkit\Cli\CliRunner;
 use McpDevkit\Cli\UsageError;
 use McpDevkit\Cli\UsageFormatter;
+use McpDevkit\Reload\ListChangedInitializeHandler;
 use McpDevkit\Reload\ReloadBoot;
 use McpDevkit\Reload\ReloadTool;
 use Psr\Container\ContainerInterface;
@@ -163,24 +167,33 @@ final class Devkit {
 		$this->referenceHandler = new ReferenceHandler($container);
 		$this->reloadTool = new ReloadTool($this->entryScript());
 
+		// toolsListChanged must be advertised at the ORIGINAL initialize: a client
+		// only honors a later list_changed if it was promised here, and that
+		// notification is the whole point of reload.
+		$capabilities = new ServerCapabilities(
+			tools: true,
+			toolsListChanged: true,
+			logging: true,
+			// Supplying capabilities replaces the SDK's detection, which always
+			// advertises completions. Without it a client never asks for one,
+			// however the container is wired.
+			completions: true,
+		);
+		$server_info = new Implementation(trim($this->name), trim($this->version));
+
 		$builder = Server::builder()
-			->setServerInfo($this->name, $this->version)
+			->setServerInfo($server_info->name, $server_info->version)
 			// The builder resolves completion providers from its own container,
 			// separately from the reference handler below, so both get this one.
 			->setContainer($container)
 			->setLogger($this->logger)
 			->setInstructions($this->instructions)
-			// toolsListChanged must be advertised at the ORIGINAL initialize: a
-			// client only honors a later list_changed if it was promised here, and
-			// that notification is the whole point of reload.
-			->setCapabilities(new ServerCapabilities(
-				tools: true,
-				toolsListChanged: true,
-				logging: true,
-				// Supplying capabilities replaces the SDK's detection, which always
-				// advertises completions. Without it a client never asks for one,
-				// however the container is wired.
-				completions: true,
+			->setCapabilities($capabilities)
+			// The SDK strips listChanged from every initialize result, so the
+			// promise above would never reach the client without this.
+			->addRequestHandler(new ListChangedInitializeHandler(
+				new InitializeHandler(new Configuration($server_info, $capabilities, instructions: $this->instructions)),
+				$capabilities,
 			))
 			// Owning both is what makes the rest work: the registry so the CLI can
 			// reach the tools, the session manager so a reload can seed a session.
