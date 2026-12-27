@@ -262,13 +262,10 @@ final class ArgumentBinder {
 		return [$this->coerce($value, $items, $name)];
 	}
 
-	/**
-	 * @return array<string, mixed>
-	 */
-	private function coerceObject(mixed $raw, string $name): array {
+	private function coerceObject(mixed $raw, string $name): \stdClass {
 		$decoded = $this->decodeJson($this->scalar($raw, $name), $name);
 
-		if (!\is_array($decoded)) {
+		if (!$decoded instanceof \stdClass) {
 			throw new UsageError(\sprintf('Argument "%s" expects a JSON object.', $name));
 		}
 
@@ -295,9 +292,15 @@ final class ArgumentBinder {
 		));
 	}
 
+	/**
+	 * Decodes as the SDK decodes a client's message: JSON objects become
+	 * \stdClass, so `{}` stays an object and a tool sees the same PHP value it
+	 * would get over the wire. The SDK turns them into arrays for a parameter
+	 * typed `array`; anything else gets them as they are.
+	 */
 	private function decodeJson(string $value, string $name): mixed {
 		try {
-			return json_decode($value, true, 512, \JSON_THROW_ON_ERROR);
+			return json_decode($value, false, 512, \JSON_THROW_ON_ERROR);
 		} catch (\JsonException $e) {
 			throw new UsageError(\sprintf('Argument "%s" is not valid JSON: %s', $name, $e->getMessage()));
 		}

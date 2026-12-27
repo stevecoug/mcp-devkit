@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace McpDevkit\Tests;
 
-use Mcp\Capability\Registry\Container;
+use Mcp\Server\Capability\Registry\Container;
 use McpDevkit\Devkit;
 use McpDevkit\Tests\InjectedFixtures\GreeterTools;
 use PHPUnit\Framework\Attributes\CoversClass;

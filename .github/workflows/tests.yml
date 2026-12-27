@@ -35,13 +35,6 @@ jobs:
             pin: 'symfony/finder:7.3.*'
           - php: '8.4'
             pin: 'symfony/finder:8.0.*'
-          # mcp/sdk spans two minors that break independently of each other, and
-          # 0.x minors are majors in practice — so the older one is pinned at both
-          # ends of the PHP range rather than trusted to keep working.
-          - php: '8.2'
-            pin: 'mcp/sdk:0.7.1'
-          - php: '8.5'
-            pin: 'mcp/sdk:0.7.1'
 
     name: PHP ${{ matrix.php }} · ${{ matrix.pin }}
 

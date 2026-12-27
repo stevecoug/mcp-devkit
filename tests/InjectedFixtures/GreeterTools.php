@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace McpDevkit\Tests\InjectedFixtures;
 
-use Mcp\Capability\Attribute\CompletionProvider;
-use Mcp\Capability\Attribute\McpPrompt;
-use Mcp\Capability\Attribute\McpTool;
+use Mcp\Server\Capability\Attribute\CompletionProvider;
+use Mcp\Server\Capability\Attribute\McpPrompt;
+use Mcp\Server\Capability\Attribute\McpTool;
 
 /**
  * A tool class the SDK cannot autowire: its constructor takes a value that only

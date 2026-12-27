@@ -26,7 +26,7 @@ Writing an MCP server in PHP with `mcp/sdk` is pleasant — attribute-discovered
 ## Requirements
 
 - PHP **8.2+**
-- `mcp/sdk` **^0.7.1 || ^0.9** — both are supported and covered by CI, so adopting the devkit never forces an SDK bump. Two releases are excluded deliberately, each for a security advisory: 0.7.0 ([GHSA-7m52-jw36-44r3](https://github.com/modelcontextprotocol/php-sdk/security/advisories/GHSA-7m52-jw36-44r3)) and all of 0.8 ([GHSA-f4rf-6ghj-mhr6](https://github.com/modelcontextprotocol/php-sdk/security/advisories/GHSA-f4rf-6ghj-mhr6)).
+- `mcp/sdk` **^0.10**. 0.10 moved nearly every namespace the devkit imports (`Mcp\Capability\*` → `Mcp\Server\Capability\*`, `Mcp\Server` → `Mcp\Server\Server`, the tool exceptions to `Mcp\Server\Exception\*`), so one release can't span it and earlier SDKs. On SDK 0.7.1 or 0.9, stay on devkit **v0.3.x**.
 - `symfony/finder` **^5.4 || ^6.4 || ^7.3 || ^8.0** — the SDK's attribute discovery needs it. The range matches the SDK's own, so the devkit never constrains which Symfony major your app is on; every major in it is covered by CI.
 - `ext-pcntl` — required for the `reload` tool only. Serving and the CLI mode work without it.
 
@@ -39,10 +39,10 @@ composer require stevecoug/mcp-devkit
 If your project pins `mcp/sdk` to `dev-main`, that will fail to resolve — this package requires a tagged release. Move the SDK off `dev-main` in the same command:
 
 ```bash
-composer require stevecoug/mcp-devkit mcp/sdk:^0.9 -W
+composer require stevecoug/mcp-devkit mcp/sdk:^0.10 -W
 ```
 
-The `psr/container` requirement is `^1.1 || ^2.0`, tighter than the SDK's own. `mcp/sdk` allows `^1.0`, but its `Registry\Container::get(string $id)` is signature-incompatible with psr/container 1.0.0 and fatals on load — so a consumer resolving lowest dependency versions would get an uninstallable tree. The tighter constraint here keeps that from happening.
+Coming from SDK 0.9 or earlier, your own tool classes need the same namespace moves — typically just `use Mcp\Capability\Attribute\McpTool` → `use Mcp\Server\Capability\Attribute\McpTool`.
 
 ## Quick start
 
@@ -72,7 +72,7 @@ Your tools are plain `mcp/sdk` tool classes — nothing devkit-specific:
 ```php
 namespace My\Mcp;
 
-use Mcp\Capability\Attribute\McpTool;
+use Mcp\Server\Capability\Attribute\McpTool;
 
 final class ExampleTools
 {
@@ -133,7 +133,7 @@ If your conditional tools happen to live in their own directory, you don't need 
 The SDK builds each tool class itself, which only works when the class's constructor takes no arguments. If a tool needs something only your server script can build, such as an IMAP client or a config loaded from disk, build it yourself and register the instance on a container:
 
 ```php
-use Mcp\Capability\Registry\Container;
+use Mcp\Server\Capability\Registry\Container;
 
 $container = new Container();
 $container->set(GmailTools::class, new GmailTools($imap, $config));
@@ -152,7 +152,7 @@ Reload re-runs your whole entry script, so the instances are rebuilt, and config
 
 Once wired in, the client sees a `reload` tool. Call it after editing tool code and the new tools appear without relaunching the client.
 
-Under the hood it `pcntl_exec`s the same entry script (same PID; fds 0/1/2 survive the exec because they lack `CLOEXEC`, so the stdio pipe stays intact), re-runs attribute discovery, seeds a fresh session, answers the pending `reload` call, and emits `notifications/tools/list_changed`.
+Under the hood it `pcntl_exec`s the same entry script (same PID; fds 0/1/2 survive the exec because they lack `CLOEXEC`, so the stdio pipe stays intact), re-runs attribute discovery, restores the session (what the client's `initialize` negotiated — protocol version, client capabilities, log level — is carried across the exec), answers the pending `reload` call, and emits `notifications/tools/list_changed`.
 
 **Call it while the pipe is idle** — a deliberate, single call. A re-exec discards the process's read buffer, so a half-read pipelined request would be lost. Normal interactive use satisfies that.
 
@@ -226,19 +226,29 @@ Values are coerced to the schema's type, so you get an error up front rather tha
 | `array` | repeat the flag (`--tag=a --tag=b`), or pass a JSON array |
 | `object` | a JSON object |
 
-Missing a required argument, naming a parameter that doesn't exist, or passing an unusable value prints the tool's usage and exits non-zero (`2`); a tool that throws exits `1`.
+JSON is decoded the way the SDK decodes a client's message, so objects reach your tool as `\stdClass` unless the parameter is typed `array` — the same value it would get over the wire.
+
+A literal `null` means "no value" only where that's unambiguous:
+
+- For a parameter whose default is `null`, `null` leaves it out, so your default applies. It's also how to skip past one positionally: `php server.php create_deal abc null null '{"name":"Sewcore"}'`.
+- For a required parameter whose type allows null, `null` passes a real `null`.
+- Anywhere else, `null` is just the four-character string.
+
+Exit codes: `0` success; `1` the tool failed (it threw, returned an error result, or returned output that breaks its own `outputSchema`); `2` the command line was wrong (missing a required argument, naming a parameter that doesn't exist, or a value the schema or the tool's parameter types refuse — these also print the tool's usage).
 
 Invocation runs the exact same discovery and handler path the stdio transport would, so what you see on the CLI is what the client gets.
 
 ## How it works
 
-`mcp-devkit` leans entirely on `mcp/sdk`'s public surface:
+`mcp-devkit` leans on `mcp/sdk`'s public surface:
 
-- **CLI mode** owns the `Registry` (via `Builder::setRegistry()`), enumerates tools with `RegistryInterface::getTools()`, and reads each tool's `inputSchema` to build its usage line and coerce your arguments. To invoke, it resolves the tool with `getTool()` and runs it through the SDK's `ReferenceHandler`, wrapping the return in a `CallToolResult` — the same few steps the SDK's own `CallToolHandler` performs.
-- **Reload** owns the `SessionManager` (via `Builder::setSession()`) so the re-exec'd process can seed a valid session, and requires `toolsListChanged: true` to be advertised at the *original* `initialize` (the client only honors a later `list_changed` if it was promised up front). The devkit sets that for you. From SDK 0.9 that takes one extra step: the SDK strips `listChanged` from every `initialize` result, reasoning that handshake-era clients can only receive list changes over `subscriptions/listen`. That's true over HTTP but not over stdio, so the devkit registers its own `initialize` handler (`ListChangedInitializeHandler`) ahead of the SDK's, which delegates to it and puts the capability back.
+- **CLI mode** owns the `Registry` (via `Builder::setRegistry()`), enumerates tools with `RegistryInterface::getTools()`, and reads each tool's `inputSchema` to build its usage line and coerce your arguments. To invoke, it resolves the tool with `getTool()`, validates the arguments with the SDK's `SchemaValidator`, runs it through the SDK's `ReferenceHandler`, and builds and checks the result against the tool's `outputSchema` — the same steps the SDK's own `CallToolHandler` performs.
+- **Reload** owns the `SessionManager` (via `Builder::setSession()`) so the re-exec'd process can restore the session the client still believes in, and requires `toolsListChanged: true` to be advertised at the *original* `initialize` (the client only honors a later `list_changed` if it was promised up front). The devkit sets that for you. From SDK 0.9 that takes one extra step: the SDK strips `listChanged` from every `initialize` result, reasoning that handshake-era clients can only receive list changes over `subscriptions/listen`. That's true over HTTP but not over stdio, so the devkit registers its own `initialize` handler (`ListChangedInitializeHandler`) ahead of the SDK's, which delegates to it and puts the capability back.
 - **`filterTools()`** prunes after `build()` with `RegistryInterface::unregisterTool()`, rather than skipping registration — attribute-discovered tools are registered by the SDK, not by the devkit, so there is no earlier hook to skip. Supplying the registry is also what makes the timing work: the SDK loads a caller-supplied registry eagerly at build (it can't inject a loader into an instance it didn't construct), and that registry has no loader of its own, so nothing runs later that could put a pruned tool back.
 
-Because none of this needs SDK internals, `mcp-devkit` is a drop-in dependency, not a fork.
+One thing reaches past the public API: from SDK 0.10 a session must record who opened it (the `_mcp.principal` key, null over stdio) or the SDK refuses to serve it, and the key's constant is private. Reload carries it across the exec along with the other session keys `initialize` writes; `ServeTest`'s end-to-end reload test fails if a later SDK renames it.
+
+Nothing is forked or patched, so `mcp-devkit` is a drop-in dependency.
 
 ## Try it
 

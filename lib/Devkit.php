@@ -4,16 +4,16 @@ declare(strict_types=1);
 
 namespace McpDevkit;
 
-use Mcp\Capability\Registry;
-use Mcp\Capability\Registry\Container;
-use Mcp\Capability\Registry\ReferenceHandler;
-use Mcp\Capability\Registry\ReferenceHandlerInterface;
-use Mcp\Capability\RegistryInterface;
 use Mcp\Schema\Implementation;
 use Mcp\Schema\ServerCapabilities;
-use Mcp\Server;
+use Mcp\Server\Capability\Registry;
+use Mcp\Server\Capability\Registry\Container;
+use Mcp\Server\Capability\Registry\ReferenceHandler;
+use Mcp\Server\Capability\Registry\ReferenceHandlerInterface;
+use Mcp\Server\Capability\RegistryInterface;
 use Mcp\Server\Configuration;
 use Mcp\Server\Handler\Request\InitializeHandler;
+use Mcp\Server\Server;
 use Mcp\Server\Session\InMemorySessionStore;
 use Mcp\Server\Session\SessionManager;
 use Mcp\Server\Session\SessionManagerInterface;
@@ -127,7 +127,7 @@ final class Devkit {
 	 * PSR-11 container the SDK resolves tool classes from, for tools whose
 	 * constructors take arguments:
 	 *
-	 *     $container = new \Mcp\Capability\Registry\Container();
+	 *     $container = new \Mcp\Server\Capability\Registry\Container();
 	 *     $container->set(GmailTools::class, new GmailTools($imap, $config));
 	 *
 	 *     Devkit::create('Gmail MCP', '0.1.0')->container($container)->discover(__DIR__ . '/src');
@@ -303,8 +303,11 @@ final class Devkit {
 		\assert(null !== $this->sessionManager);
 
 		// The client did not re-initialize, so without a session of our own the SDK
-		// rejects its next request with "A valid session id is REQUIRED".
+		// rejects its next request with "A valid session id is REQUIRED" — and with
+		// one that lacks what initialize recorded, refuses it as nobody's session.
 		$session = $this->sessionManager->create();
+		$carried = getenv(ReloadBoot::ENV_SESSION);
+		ReloadBoot::restoreSession($session, false === $carried ? null : $carried);
 		$session->save();
 		$transport->setSessionId($session->getId());
 

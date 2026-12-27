@@ -169,7 +169,33 @@ final class ArgumentBinderTest extends TestCase {
 	public function testObjectsAreJson(): void {
 		$schema = ['type' => 'object', 'properties' => ['filter' => ['type' => 'object']]];
 
-		$this->assertSame(['filter' => ['a' => 1]], $this->bind(['--filter={"a":1}'], $schema));
+		$this->assertEquals(['filter' => (object) ['a' => 1]], $this->bind(['--filter={"a":1}'], $schema));
+	}
+
+	/**
+	 * Decoded as a client's message is: objects are \stdClass at every depth, so
+	 * the tool gets what it would over the wire, and `{}` is still an object for
+	 * the schema validator rather than an empty PHP array it reads as a list.
+	 */
+	public function testJsonObjectsDecodeAsTheSdkDecodesThem(): void {
+		$schema = ['type' => 'object', 'properties' => [
+			'filter' => ['type' => 'object'],
+			'rows' => ['type' => 'array'],
+		]];
+
+		$bound = $this->bind(['--filter={}', '--rows=[{"a":1}]'], $schema);
+
+		$this->assertInstanceOf(\stdClass::class, $bound['filter']);
+		$this->assertSame([], get_object_vars($bound['filter']));
+		$this->assertIsList($bound['rows']);
+		$this->assertInstanceOf(\stdClass::class, $bound['rows'][0]);
+	}
+
+	public function testAJsonListIsNotAnObject(): void {
+		$this->expectException(UsageError::class);
+		$this->expectExceptionMessage('expects a JSON object');
+
+		$this->bind(['--filter=[1,2]'], ['type' => 'object', 'properties' => ['filter' => ['type' => 'object']]]);
 	}
 
 	public function testMalformedJsonIsAUsageError(): void {
@@ -210,8 +236,8 @@ final class ArgumentBinderTest extends TestCase {
 	 * validation would then refuse an explicit null that omitting it avoids.
 	 */
 	public function testLiteralNullSkipsPositionallyPastParametersThatDefaultToNull(): void {
-		$this->assertSame(
-			['id' => 'abc', 'value' => ['name' => 'Sewcore']],
+		$this->assertEquals(
+			['id' => 'abc', 'value' => (object) ['name' => 'Sewcore']],
 			$this->bind(['abc', 'null', 'null', '{"name":"Sewcore"}'], self::NULLABLE_SCHEMA),
 		);
 	}
@@ -243,8 +269,8 @@ final class ArgumentBinderTest extends TestCase {
 	 * the very parameter the caller just addressed.
 	 */
 	public function testANamedNullStillClaimsItsParameterFromThePositionals(): void {
-		$this->assertSame(
-			['id' => 'abc', 'value' => ['a' => 1]],
+		$this->assertEquals(
+			['id' => 'abc', 'value' => (object) ['a' => 1]],
 			$this->bind(['--note=null', 'abc', 'null', '{"a":1}'], self::NULLABLE_SCHEMA),
 		);
 	}

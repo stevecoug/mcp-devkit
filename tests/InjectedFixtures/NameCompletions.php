@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace McpDevkit\Tests\InjectedFixtures;
 
-use Mcp\Capability\Completion\ProviderInterface;
+use Mcp\Server\Capability\Completion\ProviderInterface;
 
 /**
  * A completion provider the SDK cannot autowire, for proving that completions
