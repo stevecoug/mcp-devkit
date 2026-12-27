@@ -161,7 +161,10 @@ final class Devkit {
 	 * the time run() looks at argv.
 	 */
 	public function build(): self {
-		$this->sessionManager = new SessionManager(new InMemorySessionStore(), $this->logger);
+		// Over stdio the one session lives as long as the process. The store's
+		// default TTL of an hour expires it under an idle client, and the SDK's
+		// "Session not found" answer carries no id, so the client drops the pipe.
+		$this->sessionManager = new SessionManager(new InMemorySessionStore(ttl: \PHP_INT_MAX), $this->logger);
 		$this->registry = new Registry(logger: $this->logger);
 		$container = $this->container ?? new Container();
 		$this->referenceHandler = new ReferenceHandler($container);
