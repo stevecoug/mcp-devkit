@@ -40,6 +40,23 @@ final class ArgumentBinder {
 		// bound: a named `null` binds nothing but still claims its parameter.
 		$unfilled = array_values(array_diff(array_keys($properties), $named));
 
+		// The usage line shows optionals as `[limit=20]`, which invites typing
+		// `limit=3` — that would bind the text "limit=3" to whichever parameter is
+		// next, silently. A value that really is "name=..." still goes in by name.
+		foreach ($args->positional as $raw) {
+			$prefix = \is_string($raw) ? strstr($raw, '=', true) : false;
+
+			if (false !== $prefix && \array_key_exists($prefix, $properties)) {
+				throw new UsageError(\sprintf(
+					'"%s" looks like a named argument: write --%s. To pass the text itself, name the parameter it is for, e.g. --%s=\'%s\'.',
+					$raw,
+					$raw,
+					$unfilled[0] ?? $prefix,
+					$raw,
+				));
+			}
+		}
+
 		if (\count($args->positional) > \count($unfilled)) {
 			throw new UsageError(\sprintf(
 				'Too many arguments: this tool takes %d, got %d.',

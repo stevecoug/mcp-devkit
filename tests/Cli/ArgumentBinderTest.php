@@ -191,6 +191,38 @@ final class ArgumentBinderTest extends TestCase {
 		$this->assertInstanceOf(\stdClass::class, $bound['rows'][0]);
 	}
 
+	/**
+	 * The usage line renders optionals as `[limit=20]`, so `limit=3` is a natural
+	 * thing to type. Bound positionally it would silently become the text
+	 * "limit=3" in whatever parameter came next.
+	 */
+	public function testAPositionalNamingAParameterIsRefused(): void {
+		$schema = ['type' => 'object', 'properties' => [
+			'repo' => ['type' => 'string', 'default' => ''],
+			'limit' => ['type' => 'integer', 'default' => 20],
+		]];
+
+		$this->expectException(UsageError::class);
+		$this->expectExceptionMessage('"limit=3" looks like a named argument: write --limit=3.');
+
+		$this->bind(['limit=3'], $schema);
+	}
+
+	public function testThatTextStillGoesInByName(): void {
+		$schema = ['type' => 'object', 'properties' => [
+			'repo' => ['type' => 'string', 'default' => ''],
+			'limit' => ['type' => 'integer', 'default' => 20],
+		]];
+
+		$this->assertSame(['repo' => 'limit=3'], $this->bind(['--repo=limit=3'], $schema));
+	}
+
+	public function testAnEqualsSignIsOrdinaryWhenThePrefixIsNoParameter(): void {
+		$schema = ['type' => 'object', 'properties' => ['query' => ['type' => 'string']]];
+
+		$this->assertSame(['query' => 'a=b'], $this->bind(['a=b'], $schema));
+	}
+
 	public function testAJsonListIsNotAnObject(): void {
 		$this->expectException(UsageError::class);
 		$this->expectExceptionMessage('expects a JSON object');

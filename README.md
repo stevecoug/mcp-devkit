@@ -215,6 +215,8 @@ php server.php list_issues --project=1 --limit=5
 php server.php list_issues 1 --limit=5          # mix; positionals skip what's already named
 ```
 
+`[limit=20]` in a usage line shows the default, not the syntax: a positional `limit=5` is refused as a usage error rather than bound as text to the next parameter. Pass such text by name (`--status='limit=5'`).
+
 Values are coerced to the schema's type, so you get an error up front rather than a confusing failure inside the tool:
 
 | Schema type | On the command line |
